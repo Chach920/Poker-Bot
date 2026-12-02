@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 public class PokerServer {
     static final int PORT = 8000;
     static final GameEngine game = new GameEngine();
-    static final Path FRONTEND = Paths.get("frontend").toAbsolutePath().normalize();
+    static final Path FRONTEND = Paths.get(".").toAbsolutePath().normalize();
 
     public static void main(String[] args) throws IOException {
         synchronized (game) {
