@@ -32,3 +32,12 @@ ehthumbs.db
 *.swp
 *.swo
 *~
+
+# Java compiled files
+*.class
+
+# Java build output
+out/
+bin/
+build/
+target/
