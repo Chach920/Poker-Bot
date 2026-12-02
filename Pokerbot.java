@@ -3,7 +3,7 @@ import java.util.Objects;
 
 class Card {
     private final int value;
-    private final int suit;
+    private final int suit; 
 
     private static final String[] VALUE_NAMES = {
         "", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"

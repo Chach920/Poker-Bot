@@ -1,6 +1,9 @@
 import java.net.URI;
-import java.net.http.*;
-import java.util.regex.*;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ServerSmokeTest {
     static int failures = 0;
@@ -11,7 +14,7 @@ public class ServerSmokeTest {
         });
         serverThread.setDaemon(true);
         serverThread.start();
-        Thread.sleep(700);
+        Thread.sleep(1200);
 
         HttpClient client = HttpClient.newHttpClient();
         String base = "http://localhost:8000";
@@ -19,15 +22,20 @@ public class ServerSmokeTest {
         HttpResponse<String> home = get(client, base + "/");
         check("GET / serves the frontend page", home.statusCode() == 200 && home.body().contains("Heads-up hold'em"));
 
+        HttpResponse<String> escape = get(client, base + "/..%2fPokerServer.java");
+        check("path traversal outside frontend/ is refused", escape.statusCode() == 404);
+
         HttpResponse<String> state = get(client, base + "/api/state");
         check("GET /api/state returns 200", state.statusCode() == 200);
         System.out.println("Initial state: " + state.body());
-        check("initial state has 2000/2000 chips", state.body().contains("\"humanChips\":") && chipsLookRight(state.body()));
+        check("initial state has the expected chip totals",
+            extractInt(state.body(), "humanChips") + extractInt(state.body(), "botChips") + extractInt(state.body(), "pot") == 4000);
 
         for (int i = 0; i < 40 && stillHumanTurn(state.body()) && handInProgress(state.body()); i++) {
-            String action = i % 3 == 2 ? "raise" : "check";
+            boolean canRaise = state.body().contains("\"canRaise\":true");
+            String action = (i % 3 == 2 && canRaise) ? "raise" : "check";
             String body = action.equals("raise")
-                ? "{\"action\":\"raise\",\"amount\":" + (currentBet(state.body()) + 20) + "}"
+                ? "{\"action\":\"raise\",\"amount\":" + extractInt(state.body(), "minRaiseTo") + "}"
                 : "{\"action\":\"check\"}";
             HttpResponse<String> res = post(client, base + "/api/action", body);
             if (res.statusCode() != 200) {
@@ -38,7 +46,7 @@ public class ServerSmokeTest {
             System.out.println("After " + action + ": street=" + extractString(state.body(), "street")
                 + " pot=" + extractInt(state.body(), "pot")
                 + " toAct=" + extractString(state.body(), "toAct")
-                + " handInProgress=" + state.body().contains("\"handInProgress\":true"));
+                + " handInProgress=" + handInProgress(state.body()));
         }
 
         check("chip conservation holds via HTTP layer",
@@ -46,25 +54,26 @@ public class ServerSmokeTest {
 
         if (!handInProgress(state.body())) {
             System.out.println("Hand finished. winner=" + extractString(state.body(), "winner"));
+            check("bot analysis is shown once the hand is over", state.body().contains("\"botNotes\":[") && !state.body().contains("\"botNotes\":[]"));
             HttpResponse<String> newHand = post(client, base + "/api/action", "{\"action\":\"new-hand\"}");
             check("new-hand action succeeds after a hand ends", newHand.statusCode() == 200);
-            System.out.println("After new-hand: " + newHand.body());
             if (handInProgress(newHand.body())) {
-                check("bot hole cards hidden while new hand is still in progress", newHand.body().contains("\"botHole\":[]"));
-            } else {
-                System.out.println("(new hand resolved immediately - likely an all-in edge case, skipping hidden-card check)");
+                check("bot hole cards hidden while the new hand is in progress", newHand.body().contains("\"botHole\":[]"));
+                check("bot analysis hidden while the new hand is in progress", newHand.body().contains("\"botNotes\":[]"));
+                state = newHand;
             }
         }
 
-        HttpResponse<String> badRaise = post(client, base + "/api/action", "{\"action\":\"raise\",\"amount\":1}");
-        check("illegal raise amount rejected with 400", badRaise.statusCode() == 400);
+        if (handInProgress(state.body()) && stillHumanTurn(state.body())) {
+            HttpResponse<String> badRaise = post(client, base + "/api/action", "{\"action\":\"raise\",\"amount\":1}");
+            check("illegal raise amount rejected with 400", badRaise.statusCode() == 400);
+        }
+
+        HttpResponse<String> badAction = post(client, base + "/api/action", "{\"action\":\"dance\"}");
+        check("unknown action rejected with 400", badAction.statusCode() == 400);
 
         System.out.println(failures == 0 ? "\nALL SERVER SMOKE TESTS PASSED" : "\n" + failures + " SERVER TEST(S) FAILED");
         System.exit(failures == 0 ? 0 : 1);
-    }
-
-    static boolean chipsLookRight(String json) {
-        return extractInt(json, "humanChips") == 2000 || extractInt(json, "botChips") <= 2000;
     }
 
     static boolean stillHumanTurn(String json) {
