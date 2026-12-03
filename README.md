@@ -15,6 +15,7 @@ Just a general disclaimer...
 To run, input:
 
 javac *.java
+
 java PokerServer
 
 Then open localhost in browser.
