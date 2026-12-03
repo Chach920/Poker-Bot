@@ -11,3 +11,10 @@ Just a general disclaimer...
  - Code itself was AI generated
  - Exact implementation was controlled by me and specified directly in prompting
  - I have reviewed the code manually to ensure its accurate depiction of my vision and for personal understanding
+
+To run, input:
+
+javac *.java
+java PokerServer
+
+Then open localhost in browser.
